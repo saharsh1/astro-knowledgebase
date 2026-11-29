@@ -11,10 +11,9 @@ external/
 index.copying/
 scripts/config.local
 
-# Obsidian: only the app settings are in git. Bookmarks name notes, and the notes are
-# private (Keeper), so bookmarks stay on each machine.
-.obsidian/*
-!.obsidian/app.json
+# Obsidian: its settings stay on each machine. Obsidian changes app.json on its own, and
+# bookmarks name notes, which are private (Keeper).
+.obsidian/
 
 .claude/settings.local.json
 .claude/state/
