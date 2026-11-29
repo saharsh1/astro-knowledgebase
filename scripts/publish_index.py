@@ -107,6 +107,12 @@ def copy_index(src: Path, dst: Path) -> None:
     tmp.rename(dst)
 
 
+def archived_versions() -> list[Path]:
+    """The archived versions, oldest name first: the folders of keeper/index/archive/.
+    A file that a file manager leaves there (.DS_Store) is not a version."""
+    return sorted(p for p in ARCHIVE.iterdir() if p.is_dir()) if ARCHIVE.exists() else []
+
+
 def history() -> list[dict]:
     return [json.loads(l) for l in HISTORY.read_text().splitlines() if l.strip()] if HISTORY.exists() else []
 
@@ -234,11 +240,16 @@ def publish(device: str, keep: int, embedder=None, check: bool = True, from_loca
             if dest.exists():
                 shutil.rmtree(dest)
             shutil.move(str(CURRENT), str(dest))
-            for old in sorted(ARCHIVE.iterdir())[:-keep] if keep > 0 else []:
-                shutil.rmtree(old)
         shutil.move(str(STAGING), str(CURRENT))
         copy_index(CURRENT, LOCAL)
         append_history({**meta, "changes_sample": {k: v[:20] for k, v in changes.items()}})
+        # Old archived versions go last, when the new version is in place: a failure here
+        # leaves one version too many in the archive, never Keeper without a published index.
+        for old in archived_versions()[:-keep] if keep > 0 else []:
+            try:
+                shutil.rmtree(old)
+            except OSError as e:
+                print(f"WARNING: the archived version {old.name} was not removed: {e}", file=sys.stderr)
         print(f"Published index {version}: {meta['passages']} passages from {meta['sources']} sources; "
               f"added {meta['changed']['added']}, updated {meta['changed']['updated']}, "
               f"removed {meta['changed']['removed']}; built in {meta['build_seconds']} s.")
@@ -252,7 +263,7 @@ def publish(device: str, keep: int, embedder=None, check: bool = True, from_loca
 def restore(version: str) -> None:
     src = ARCHIVE / version
     if not src.exists():
-        have = [p.name for p in sorted(ARCHIVE.iterdir())] if ARCHIVE.exists() else []
+        have = [p.name for p in archived_versions()]
         sys.exit(f"No archived version {version}. Archived: {have or 'none'}")
     user = github_user()
     if not is_index_keeper(user):
@@ -299,7 +310,7 @@ def status() -> None:
           + (f"  {pub.get('passages')} passages" if pub else ""))
     print(f"local:     {loc.get('version') or ('built on this machine' if (LOCAL / 'manifest.json').exists() else 'none')}")
     if ARCHIVE.exists():
-        print("archive:  ", ", ".join(p.name for p in sorted(ARCHIVE.iterdir())) or "empty")
+        print("archive:  ", ", ".join(p.name for p in archived_versions()) or "empty")
     for h in history()[-5:]:
         print(f"  {h['version']:14s} {h['action']:8s} {h.get('built_by', '')} {h.get('date', '')} "
               + (json.dumps(h.get("changed")) if h["action"] == "publish" else f"replaced {h.get('replaced')}"))

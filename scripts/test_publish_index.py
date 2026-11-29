@@ -6,7 +6,8 @@
 - a second publish embeds only the new note, archives the first version, records the change
   in keeper/index/history.jsonl and copies the result to index/;
 - the history is in Keeper, not in the repository;
-- --pull copies a newer published index; --restore brings back an archived version.
+- --pull copies a newer published index; --restore brings back an archived version;
+- a stray file in keeper/index/archive/ (.DS_Store) does not stop a publish.
 Needs lancedb (the knowledge base's environment).
 
     python scripts/test_publish_index.py
@@ -41,7 +42,7 @@ what = sys.argv[1]
 if what == "local":
     print(json.dumps(index.build(Store(config.INDEX_DIR), Fake())))
 elif what == "publish":
-    m = pi.publish("cpu", 3, embedder=Fake(), check=False)
+    m = pi.publish("cpu", int(sys.argv[2]) if len(sys.argv) > 2 else 3, embedder=Fake(), check=False)
     print(json.dumps({"meta": m, "embedded": Fake.calls}))
 elif what == "pull":
     pi.pull()
@@ -159,6 +160,20 @@ def main() -> int:
         expect("--restore brings back the archived version and archives the replaced one",
                r.returncode == 0 and cur["version"] == v1 and (k / "archive" / m2["version"]).is_dir()
                and json.loads((root / "index/index_meta.json").read_text())["version"] == v1, r.stdout + r.stderr)
+
+        # A file manager leaves a file in the archive (macOS: .DS_Store). It is not a version.
+        (k / "archive/.DS_Store").write_bytes(b"\x00")
+        r = run(root, "publish", "1")
+        m3 = last_json(r).get("meta", {})
+        cur = json.loads((k / "current/index_meta.json").read_text()) if (k / "current/index_meta.json").exists() else {}
+        expect("a publish with a stray file in the archive ends with the new version published",
+               r.returncode == 0 and m3.get("version") and cur.get("version") == m3.get("version"), r.stdout + r.stderr)
+        kept = sorted(p.name for p in (k / "archive").iterdir() if p.is_dir())
+        expect("the archive keeps the newest version only (keep = 1) and the stray file is not touched",
+               kept == [m2["version"]] and (k / "archive/.DS_Store").is_file(), kept)
+        r = subprocess.run([sys.executable, "scripts/publish_index.py", "--status"], cwd=root, capture_output=True, text=True)
+        expect("--status does not list the stray file as a version",
+               r.returncode == 0 and ".DS_Store" not in r.stdout, r.stdout + r.stderr)
         expect("no lock is left behind", not (k / "LOCK").exists())
         st = subprocess.run(["git", "-C", str(root), "status", "--porcelain"], capture_output=True, text=True).stdout
         expect("git sees nothing new (index, keeper and live are ignored)", st.strip() == "", st)
