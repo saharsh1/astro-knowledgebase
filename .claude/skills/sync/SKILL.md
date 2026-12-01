@@ -25,6 +25,9 @@ Run from the repository root with the knowledge base's Python (the `bskb` enviro
    - **WARN outbox/:** offer `/publish` for the drafts that are ready.
    - **DONE skeleton with a new rules version:** read `CLAUDE.md` and `conventions.yaml`
      again before writing anything.
+   - **DONE Obsidian:** the sync added the folders with no notes to Obsidian's "Excluded
+     files" on this machine. Tell the user to restart Obsidian if it is open. **WARN
+     Obsidian:** give the user the steps by hand that the line names.
    - **WARN Python environment:** give the user `conda env update -n bskb -f environment.yml`.
 3. Report in a few lines: what was updated, what is still behind, what the user must do.
 

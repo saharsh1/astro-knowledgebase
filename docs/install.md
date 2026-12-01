@@ -138,7 +138,8 @@ It asks one question: your GitHub user name. Then it works alone, in eight numbe
 - it creates the Python environment `bskb` (a few minutes);
 - it downloads the search model (1.3 GB, once per machine);
 - it fetches the group's code and copies the published search index;
-- it bookmarks the entry pages in Obsidian;
+- it bookmarks the entry pages in Obsidian, and tells Obsidian to skip the folders that hold
+  no notes (the search index, your calculations, the code), so that Obsidian starts fast;
 - it ends with the **doctor**: a list of checks, one line each.
 
 **You should see** every doctor line start with `OK`, and a last line with `0 FAIL`.
