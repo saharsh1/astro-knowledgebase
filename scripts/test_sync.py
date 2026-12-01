@@ -5,6 +5,8 @@ member's clone (no network, no model):
   version is reported;
 - changes to tracked files, another branch, or local commits on main stop the pull and
   leave the clone as it was;
+- the first sync adds the folders with no notes to Obsidian's excluded files, keeps the user's
+  own settings, and leaves a settings file that it cannot read;
 - missing Keeper libraries stop; a missing locked file, a Seafile conflict copy and a
   draft in outbox/ are reported;
 - a newer published index is copied from keeper/index/current; a note newer than the index
@@ -101,6 +103,7 @@ def main() -> int:
         code, lines, out = sync(member)
         expect("without Keeper libraries the sync stops and says which library to sync",
                code == 1 and "astro-kb-data" in lines.get("keeper/", "") and "astro-kb-notes" in lines.get("live/", ""), out)
+        first, first_out = lines.get("Obsidian", ""), out
         (member / "keeper/locks/pdfs").mkdir(parents=True)
         (member / "keeper/pdfs").mkdir(parents=True)
         (member / "keeper/pdfs/a.pdf").write_bytes(b"%PDF-1.4 a")
@@ -113,6 +116,28 @@ def main() -> int:
         expect("a locked file not yet synced is reported", "1 of 2 locked files missing" in lines.get("keeper/", ""), out)
         expect("live/ with no conflicts is OK", lines.get("live/", "").startswith("OK"), out)
         expect("--full compares checksums too", "1 different" in sync(member, "--full")[1].get("keeper/", ""))
+
+        app = member / ".obsidian/app.json"
+        skip = ["keeper/index/", "index/", "sandbox/", "external/"]
+        expect("the first sync makes Obsidian skip the folders with no notes, and says so",
+               first.startswith("DONE") and json.loads(app.read_text()).get("userIgnoreFilters") == skip, first_out)
+        code, lines, out = sync(member)
+        expect("the next sync says nothing about Obsidian", "Obsidian" not in lines, out)
+        app.write_text(json.dumps({"showLineNumber": True, "userIgnoreFilters": ["my-folder/", "index/"]}))
+        sync(member)
+        settings = json.loads(app.read_text())
+        expect("the user's Obsidian settings and excluded folders are kept, and nothing is listed twice",
+               settings.get("showLineNumber") is True
+               and settings.get("userIgnoreFilters") == ["my-folder/", "index/", "keeper/index/", "sandbox/", "external/"],
+               settings)
+        app.write_text("{ not json")
+        code, lines, out = sync(member)
+        expect("an Obsidian settings file that cannot be read is left as it is, with the steps by hand",
+               app.read_text() == "{ not json" and lines.get("Obsidian", "").startswith("WARN")
+               and "Excluded files" in lines.get("Obsidian", ""), out)
+        app.write_text(json.dumps(settings))
+        expect("git does not see the Obsidian settings", git(member, "status", "--porcelain") == "",
+               git(member, "status", "--porcelain"))
 
         (member / "live/gaia/notes/Zero point (SFConflict m2 2026-11-13).md").write_text("x")
         (member / "outbox").mkdir()

@@ -8,7 +8,9 @@
                copies in live/; drafts waiting in outbox/;
   3. code      the checkouts in external/ at the pins of sources.yaml (scripts/fetch_code.py
                for any that differ);
-  4. index     copy a newer published index from keeper/index/ (publish_index.py --pull),
+  4. Obsidian  its setting "Excluded files" on this machine names the folders with no notes
+               (the search indexes, sandbox/, external/), so that Obsidian starts fast;
+  5. index     copy a newer published index from keeper/index/ (publish_index.py --pull),
                then index what is newer than it here (python -m kb_pkg.index).
 
 One line per step: OK, DONE (updated now), WARN (works, something is behind) or STOP (needs
@@ -162,6 +164,40 @@ def code(offline: bool, apply: bool = True) -> None:
         say("DONE", "code", f"checked out at the pin: {', '.join(off)}")
 
 
+# Folders with no notes for a reader: the two search indexes are tens of thousands of files.
+# Obsidian reads every file of the folder when it starts, unless its setting "Excluded files"
+# names the folder.
+OBSIDIAN_SKIP = ["keeper/index/", "index/", "sandbox/", "external/"]
+
+
+def obsidian() -> None:
+    """Add OBSIDIAN_SKIP to Obsidian's "Excluded files" on this machine (.obsidian/app.json:
+    local, not in git, not synced). The user's other settings and excluded folders are kept.
+    One line when it adds something or cannot; silent when the setting is there."""
+    f = ROOT / ".obsidian" / "app.json"
+    how = f"in Obsidian: Settings > Files and links > Excluded files, add {', '.join(OBSIDIAN_SKIP)}"
+    try:
+        settings = json.loads(f.read_text()) if f.exists() else {}
+        have = settings.get("userIgnoreFilters") or [] if isinstance(settings, dict) else None
+        if not isinstance(have, list):
+            raise ValueError("not the expected form")
+    except (OSError, ValueError) as e:
+        say("WARN", "Obsidian", f".obsidian/app.json could not be read ({e}); left as it is. By hand, {how}")
+        return
+    new = [d for d in OBSIDIAN_SKIP if d not in have]
+    if not new:
+        return
+    settings["userIgnoreFilters"] = have + new
+    try:
+        f.parent.mkdir(exist_ok=True)
+        f.write_text(json.dumps(settings, indent=2) + "\n")
+    except OSError as e:
+        say("WARN", "Obsidian", f".obsidian/app.json could not be written ({e}). By hand, {how}")
+        return
+    say("DONE", "Obsidian", f"now skips {', '.join(new)} (they hold no notes), so it starts faster; "
+                            "restart Obsidian if it is open")
+
+
 def index(build: bool, apply: bool = True) -> None:
     import publish_index as pi
     from kb_pkg import config, index as kb_index
@@ -223,6 +259,7 @@ def main() -> int:
     skeleton(a.offline)
     keeper(a.full)
     code(a.offline)
+    obsidian()
     index(not a.no_build)
     stops = sum(1 for l, _, _ in LINES if l == "STOP")
     warns = sum(1 for l, _, _ in LINES if l == "WARN")
