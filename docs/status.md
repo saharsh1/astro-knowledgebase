@@ -3,8 +3,9 @@
 For people who maintain the knowledge base. Members do not need this page; start at the
 [README](../README.md).
 
-**Status (2026-11-15):** built, and running against GitHub and Keeper; beta testing with the
-first members. The published search index is version 2026-11-13.4 (21,007 passages).
+**Status (2026-12-01):** built, and running against GitHub and Keeper; beta testing with the
+first members. The published search index is version 2026-11-29.1 (22,272 passages from 1,140
+sources: Gaia documentation 12,340, papers 5,188, code 4,388, notes 356).
 
 ## What was built, in order
 
@@ -22,7 +23,7 @@ first members. The published search index is version 2026-11-13.4 (21,007 passag
 - Built: the papers on ESA's DR3 and EDR3 papers pages (57), `scripts/build/gaia_papers.py DR3|EDR3`
   (arm `gaia`; metadata from Crossref and arXiv, no token needed; PDFs from arXiv), and
   their cleaned text, `scripts/build/paper_text.py` (ligatures, split words, reference lists).
-- Built: the `software` arm's generated part: the five pinned repositories checked out
+- Built: the `software` arm's generated part: the six pinned repositories checked out
   (`scripts/fetch_code.py`), the Gaia columns their code reads (`scripts/build/code_usage.py`),
   and one summary note per repository (`scripts/build/software_docs.py`).
 - Built: the first index of all of it (local `index/`, 2026-11-13): 21,215 passages from
