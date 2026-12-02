@@ -62,11 +62,47 @@ def frozen_page(e: dict, refresh: bool, user: str) -> Path:
     return dest
 
 
+def parse_table(main) -> list[dict]:
+    """Every row of the papers table of a DR4-style ESA page, in page order.
+
+    Columns: Category, Title, ADS, arXiv, Available, Link. The table has no DOI column,
+    so a row can be ingested only through its arXiv id. Rows whose only link is a
+    publisher or SharePoint copy are kept (link=...) but have no id to ingest.
+    """
+    out = []
+    table = main.find("table")
+    for row in table.find_all("tr")[1:]:
+        cells = row.find_all("td")
+        if len(cells) < 4:
+            continue
+        category = re.sub(r"\s+", " ", cells[0].get_text(" ", strip=True))
+        title = re.sub(r"\s+", " ", cells[1].get_text(" ", strip=True))
+        ads_a = cells[2].find("a", href=True)
+        arxiv_a = cells[3].find("a", href=True)
+        link_a = cells[5].find("a", href=True) if len(cells) > 5 else None
+        ads = ads_a["href"] if ads_a else None
+        bibcode = None
+        if ads:
+            m = re.search(r"abs/([^/?#]+)", ads.replace("%26", "&"))
+            bibcode = m.group(1) if m else None
+        arxiv = normalize_id(arxiv_a["href"])[1] if arxiv_a and "arxiv.org/abs/" in arxiv_a["href"] else None
+        available = re.sub(r"\s+", " ", cells[4].get_text(" ", strip=True)) if len(cells) > 4 else ""
+        out.append({"heading": category, "topic": "", "title": title, "first_author": None,
+                    "doi": None, "arxiv": arxiv, "ads_bibcode": bibcode, "withdrawn": False,
+                    "available": available, "link": link_a["href"] if link_a else None})
+    return out
+
+
 def parse_page(html: bytes) -> list[dict]:
-    """Every paper paragraph on an ESA Gaia papers page, in page order."""
+    """Every paper on an ESA Gaia papers page, in page order.
+
+    DR4 pages have one table; DR3 pages have a list under headings.
+    """
     from bs4 import BeautifulSoup
     s = BeautifulSoup(html, "html.parser")
     main = s.find(id="content") or s.body
+    if main.find("table"):
+        return parse_table(main)
     out, heading, topic = [], "", ""
     for el in main.find_all(["h2", "h3", "h4", "p"]):
         text = re.sub(r"\s+", " ", el.get_text(" ", strip=True))
