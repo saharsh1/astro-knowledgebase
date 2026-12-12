@@ -70,10 +70,16 @@ def today() -> str:
 
 # ---- paper identifiers -------------------------------------------------------------------
 
+DPAC_CODE = re.compile(r"GAIA-C[0-9U]+-[A-Z]{2}-[A-Z0-9]+(?:-[A-Z0-9]+)+", re.I)
+
+
 def normalize_id(ident: str) -> tuple[str, str]:
-    """(kind, value) for an arXiv id, DOI or bibcode, from a bare id or a URL.
-    kind is 'arxiv', 'doi' or 'bibcode'. arXiv versions (v2) are dropped."""
+    """(kind, value) for an arXiv id, DOI, bibcode or DPAC document code, from a bare id or a URL.
+    kind is 'arxiv', 'doi', 'bibcode' or 'dpac'. arXiv versions (v2) are dropped.
+    A DPAC code (e.g. GAIA-C3-TN-LU-LL-136) is accepted only as the whole identifier."""
     s = unquote(ident.strip())
+    if DPAC_CODE.fullmatch(s):
+        return "dpac", s.upper()
     m = re.search(r"/abs/([^/?#]+)", s)
     if ("scixplorer.org" in s or "adsabs.harvard.edu" in s) and m:
         return "bibcode", m.group(1)
@@ -85,7 +91,7 @@ def normalize_id(ident: str) -> tuple[str, str]:
         return "arxiv", m.group(1)
     if re.fullmatch(r"\d{4}[A-Za-z&.]{5}[\w.]{4}[A-Za-z.][\w.]{4}[A-Z.]", s):
         return "bibcode", s
-    raise ValueError(f"not an arXiv id, DOI or bibcode: {ident!r}")
+    raise ValueError(f"not an arXiv id, DOI, bibcode or DPAC document code: {ident!r}")
 
 
 def safe_id(value: str) -> str:
@@ -93,8 +99,8 @@ def safe_id(value: str) -> str:
 
 
 def paper_ids() -> dict[str, Path]:
-    """'arxiv:<id>', 'doi:<doi>', 'bibcode:<code>' -> paper note, for every paper note in live/
-    and in outbox/ (drafts count, so a paper is never ingested twice)."""
+    """'arxiv:<id>', 'doi:<doi>', 'bibcode:<code>', 'dpac:<code>' -> paper note, for every paper
+    note in live/ and in outbox/ (drafts count, so a paper is never ingested twice)."""
     out: dict[str, Path] = {}
     for base in (LIVE / "papers", OUTBOX / "papers"):
         for p in sorted(base.glob("*.md")) if base.exists() else []:
@@ -104,6 +110,8 @@ def paper_ids() -> dict[str, Path]:
             for key in ("arxiv", "doi", "bibcode"):
                 if fm.get(key):
                     out[f"{key}:{str(fm[key]).lower()}"] = p
+            if fm.get("dpac_code"):
+                out[f"dpac:{str(fm['dpac_code']).lower()}"] = p
     return out
 
 
@@ -157,3 +165,69 @@ def write_lock(file: Path, added_by: str, source: str) -> Path:
         "added_by": added_by, "added": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "source": source,
     }, indent=1) + "\n")
     return lock
+
+
+# ---- public DPAC documents (ESA) -----------------------------------------------------------
+# ESA lists the DPAC documents it makes public on one page, and gives their BibTeX on another.
+# A DPAC document code counts as public only if it is on the list page (rule 1).
+
+DPAC_LIST_URL = "https://www.cosmos.esa.int/web/gaia/public-dpac-documents"
+DPAC_BIBTEX_URL = "https://www.cosmos.esa.int/web/gaia/bibtex"
+DPAC_UA = {"User-Agent": "astro-kb-builder/1 (public DPAC documents; one request at a time)"}
+
+
+def _cells(row_html: str) -> list[str]:
+    """The cells of one table row, as raw HTML."""
+    return re.findall(r"<td[^>]*>(.*?)</td>", row_html, re.S | re.I)
+
+
+def _text(cell_html: str) -> str:
+    """The text of a cell: tags removed, entities decoded, spaces collapsed."""
+    import html
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", cell_html))).strip()
+
+
+def dpac_list_entry(list_html: str, code: str) -> dict | None:
+    """The row for `code` on ESA's list page: {title, authors, pdf_url}; None if the code is
+    not listed. A row has the cells title | authors | <a href=PDF>code</a> | info link."""
+    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", list_html, re.S | re.I):
+        cells = _cells(row)
+        if len(cells) < 3 or _text(cells[2]).upper() != code.upper():
+            continue
+        link = re.search(r'href="([^"]+)"', cells[2])
+        return {"title": _text(cells[0]), "authors": _text(cells[1]),
+                "pdf_url": link.group(1) if link else None}
+    return None
+
+
+def dpac_bibtex_entry(bibtex_html: str, code: str) -> dict | None:
+    """The row for `code` on ESA's BibTeX page: {year, bibtex, abstract}; None if missing.
+    A row has the cells code | year | BibTeX | abstract."""
+    import html
+    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", bibtex_html, re.S | re.I):
+        cells = _cells(row)
+        if len(cells) < 4 or _text(cells[0]).upper() != code.upper():
+            continue
+        bib = html.unescape(re.sub(r"<br\s*/?>", "", cells[2], flags=re.I))
+        bib = "\n".join(line.strip() for line in re.sub(r"<[^>]+>", "", bib).strip().splitlines())
+        year = re.search(r"\d{4}", _text(cells[1]))
+        return {"year": int(year.group(0)) if year else None, "bibtex": bib, "abstract": _text(cells[3])}
+    return None
+
+
+def dpac_public(code: str) -> dict:
+    """Read ESA's two pages and return what they say about `code`:
+    {title, authors, pdf_url, year, bibtex, abstract}. Raises LookupError if the code is not on
+    the list page (then it is not public, or ESA changed the page) or a page cannot be read."""
+    import requests
+    pages = {}
+    for name, url in (("list", DPAC_LIST_URL), ("bibtex", DPAC_BIBTEX_URL)):
+        r = requests.get(url, headers=DPAC_UA, timeout=60)
+        if not r.ok:
+            raise LookupError(f"cannot read {url} (HTTP {r.status_code})")
+        pages[name] = r.text
+    entry = dpac_list_entry(pages["list"], code)
+    if entry is None:
+        raise LookupError(f"{code} is not on {DPAC_LIST_URL}: not public, or the page changed")
+    entry.update(dpac_bibtex_entry(pages["bibtex"], code) or {"year": None, "bibtex": None, "abstract": ""})
+    return entry

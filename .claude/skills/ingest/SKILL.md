@@ -13,7 +13,9 @@ description: Curators only — add papers to the knowledge base (PDF and lock in
    - ids given: ask for the arm if the user did not say.
      Gaia Collaboration and DPAC papers (data release, validation, documentation
      papers) take the arm `gaia`; papers that use Gaia for science take the science arm.
-3. Rule 1 (public material only): the script fetches only publisher open access or arXiv.
+3. Rule 1 (public material only): the script fetches only publisher open access or arXiv;
+   for a DPAC document code, only the PDF link on ESA's public DPAC documents page, and only
+   if the code is listed there.
    For `--pdf <file>`, ask the user to confirm the copy is public before running it.
 4. Run `python scripts/ingest_paper.py --request <request files>` or
    `python scripts/ingest_paper.py <ids> --arm <arm> [--tags ...]`.
