@@ -15,6 +15,7 @@ Usage:
     python scripts/ingest_paper.py <bibcode|arXiv id|DOI|URL> ... --arm <arm> [--tags Gaia,NSS]
     python scripts/ingest_paper.py GAIA-C3-TN-LU-LL-136 --arm gaia    # a public DPAC document
     python scripts/ingest_paper.py <id> --arm <arm> --pdf <local file>   # a PDF you have checked is public
+    python scripts/ingest_paper.py <id> --arm <arm> --title "<title>"    # replace a bad title from the metadata
 
 Metadata: from SciX when SCIX_TOKEN is set (environment, or the SCIX_TOKEN line of
 scripts/config.local); otherwise from public services that need no token: Crossref (title,
@@ -289,6 +290,8 @@ def main() -> int:
     ap.add_argument("--no-pdf", action="store_true")
     ap.add_argument("--arxiv", help="the paper's arXiv id, when the id given is a DOI (no-token metadata)")
     ap.add_argument("--source-list", help="where the paper was listed (e.g. ESA's DR3 papers page)")
+    ap.add_argument("--title", help="the paper's title, in place of the one from the metadata (one id only); "
+                                    "e.g. when Crossref adds a short running title as a subtitle")
     a = ap.parse_args()
 
     if a.list_requests:
@@ -317,6 +320,8 @@ def main() -> int:
         ap.error("nothing to ingest")
     if a.pdf and len(jobs) != 1:
         ap.error("--pdf works with one paper at a time")
+    if a.title and len(jobs) != 1:
+        ap.error("--title works with one paper at a time")
     tags = [t.strip() for t in a.tags.split(",") if t.strip()]
     tok = token()
     PDFS.mkdir(parents=True, exist_ok=True)
@@ -334,6 +339,9 @@ def main() -> int:
             print(f"FAILED   {kind}:{value}: {e}")
             failed += 1
             continue
+        if a.title:
+            print(f"title    {m['title']!r} -> {a.title.strip()!r}")
+            m["title"] = a.title.strip()
         if (have := (m["bibcode"] and find_paper("bibcode", m["bibcode"])) or (m["arxiv"] and find_paper("arxiv", m["arxiv"]))
                 or (m["doi"] and find_paper("doi", m["doi"]))):
             print(f"exists   {m['bibcode'] or m['doi'] or m['arxiv']} -> {have.relative_to(ROOT)}")
