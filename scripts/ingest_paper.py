@@ -322,6 +322,7 @@ def main() -> int:
     PDFS.mkdir(parents=True, exist_ok=True)
 
     failed = 0
+    written = 0
     for kind, value, arm, requested_by in jobs:
         if (have := find_paper(kind, value)):
             print(f"exists   {kind}:{value} -> {have.relative_to(ROOT)}")
@@ -359,8 +360,12 @@ def main() -> int:
         source_list = a.source_list or (DPAC_LIST_URL if kind == "dpac" else None)
         note = write_notes(m, user, arm, tags, requested_by, pdf_name if source else None, source, source_list)
         print(f"ok       {note.relative_to(ROOT)}  [pdf: {source or 'none'}]")
+        written += 1
         time.sleep(3)                                 # arXiv asks for a pause between requests
-    print("\nNext: publish the notes in outbox/papers/ with /publish, then refresh the papers index.")
+    if written:
+        print(f"\nNext: publish the {written} note(s) in outbox/papers/ with /publish, then refresh the papers index.")
+    else:
+        print("\nNothing written: nothing to publish.")
     return 1 if failed else 0
 
 
