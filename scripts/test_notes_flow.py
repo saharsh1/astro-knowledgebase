@@ -1,5 +1,6 @@
 #!/usr/bin/env python
-"""Offline tests of the note flow: request a paper, publish drafts, ingest roles, locks.
+"""Offline tests of the note flow: request a paper, publish drafts, ingest roles, locks,
+public DPAC documents (ESA's pages as small fixtures).
 
 Builds a throwaway vault (the skeleton plus live/ and keeper/), runs the scripts as a member
 (bob) and as a curator (alice), and fails if a step does not behave as the rules say.
@@ -65,15 +66,34 @@ def write(path: Path, fm: str, body: str = "") -> None:
 
 def main() -> int:
     sys.path.insert(0, str(REPO / "scripts"))
-    from kb_common import normalize_id
+    from kb_common import dpac_bibtex_entry, dpac_list_entry, normalize_id
     cases = {"2302.07880": ("arxiv", "2302.07880"), "arXiv:2302.07880v2": ("arxiv", "2302.07880"),
              "https://arxiv.org/abs/2302.07880": ("arxiv", "2302.07880"),
              "10.1093/mnras/stad799": ("doi", "10.1093/mnras/stad799"),
              "https://doi.org/10.1093/mnras/stad799": ("doi", "10.1093/mnras/stad799"),
              "2023MNRAS.521.4323E": ("bibcode", "2023MNRAS.521.4323E"),
-             "https://scixplorer.org/abs/2023MNRAS.521.4323E/abstract": ("bibcode", "2023MNRAS.521.4323E")}
-    expect("identifiers: arXiv, DOI, bibcode and URLs", all(normalize_id(k) == v for k, v in cases.items()),
-           str({k: normalize_id(k) for k in cases}))
+             "https://scixplorer.org/abs/2023MNRAS.521.4323E/abstract": ("bibcode", "2023MNRAS.521.4323E"),
+             "gaia-c3-tn-lu-ll-136": ("dpac", "GAIA-C3-TN-LU-LL-136")}
+    expect("identifiers: arXiv, DOI, bibcode, DPAC code and URLs",
+           all(normalize_id(k) == v for k, v in cases.items()), str({k: normalize_id(k) for k in cases}))
+
+    # ESA's two pages, cut to one row each, in the layout of 2026-12-12
+    list_html = ('<table><tr><td>Expected astrometric properties of binaries in Gaia (E)DR3</td>'
+                 '<td>Lindegren, L.</td><td><a href="https://dms.cosmos.esa.int/COSMOS/doc_fetch.php?id=1566327">'
+                 'GAIA-C3-TN-LU-LL-136</a></td><td><a href="/web/gaia/bibtex#LL136">i</a></td></tr></table>')
+    bibtex_html = ('<table><tr><td><a id="LL136" name="LL136"></a>GAIA-C3-TN-LU-LL-136</td><td>2022</td>'
+                   '<td>@UNPUBLISHED{LL:LL-136,<br />\n author = {L.~Lindegren},<br />\n year={2022} }</td>'
+                   '<td>This TN describes &amp; more.</td></tr></table>')
+    entry = dpac_list_entry(list_html, "GAIA-C3-TN-LU-LL-136")
+    expect("DPAC: the list page gives title, authors and the PDF link",
+           entry == {"title": "Expected astrometric properties of binaries in Gaia (E)DR3", "authors": "Lindegren, L.",
+                     "pdf_url": "https://dms.cosmos.esa.int/COSMOS/doc_fetch.php?id=1566327"}, str(entry))
+    expect("DPAC: a code not on the list page is not public",
+           dpac_list_entry(list_html, "GAIA-C3-TN-LU-LL-999") is None)
+    bib = dpac_bibtex_entry(bibtex_html, "GAIA-C3-TN-LU-LL-136") or {}
+    expect("DPAC: the BibTeX page gives year, BibTeX and abstract",
+           bib.get("year") == 2022 and bib.get("bibtex", "").startswith("@UNPUBLISHED{LL:LL-136,\nauthor")
+           and bib.get("abstract") == "This TN describes & more.", str(bib))
 
     with tempfile.TemporaryDirectory() as t:
         root = vault(Path(t))
@@ -106,6 +126,23 @@ def main() -> int:
               "arxiv: '2302.07880'\nbibtex: x\nrequested_by: bob")
         code, out = run(root, "request_paper.py", "--list")
         expect("request: done once a paper note has its id", out.startswith("done"), out)
+
+        # what ingest_paper.py writes for a public DPAC document: dpac_code, and the marker reviewed
+        dpac_note = live / "papers" / "Lindegren (2022) - Expected astrometric properties of binaries in Gaia (E)DR3.md"
+        write(dpac_note,
+              "title: Lindegren (2022) - Expected astrometric properties of binaries in Gaia (E)DR3\ntype: paper\n"
+              "author: alice\ncreated: 2026-12-12\ntags: []\narms: [gaia]\narxiv: ''\nbibtex: x\n"
+              "dpac_code: GAIA-C3-TN-LU-LL-136\nmarkers_reviewed: true")
+        r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0,'scripts'); import kb_common as k;"
+                            "print(k.find_paper('dpac', 'GAIA-C3-TN-LU-LL-136'))"],
+                           cwd=root, capture_output=True, text=True)
+        expect("DPAC: a paper note is found by its code", dpac_note.name in r.stdout, r.stdout + r.stderr)
+        code, out = run(root, "ingest_paper.py", "GAIA-C3-TN-LU-LL-136", "--arm", "gaia")
+        expect("DPAC: ingest stops when the note exists already (no network)", "exists" in out, out)
+        code, out = run(root, "check_vault.py")
+        expect("DPAC: the code in a reviewed paper note is not a warning",
+               "GAIA-C" not in out or "Lindegren" not in out, out)
+        dpac_note.unlink()
         as_user(root, "bob")
         code, out = run(root, "request_paper.py", "10.1093/x", "--arm", "binary-stars", "--reason", "x")
         code, out2 = run(root, "request_paper.py", "2023MNRAS.521.4323E", "--arm", "binary-stars", "--reason", "x")

@@ -2,10 +2,11 @@
 # scripts/kb_pkg/config.py. Only the owner changes this file. Each change: raise
 # `version`, add a changelog line, and ship a migration script under scripts/migrations/
 # if existing notes must change.
-version: 1
+version: 2
 
 changelog:
   - "1 (2026-11-13): first version of the astro knowledge base (layered arms gaia / software / science, live notes, roles in Keeper)."
+  - "2 (2026-12-12): a paper note may be a public DPAC document, with the optional field `dpac_code` (e.g. GAIA-C3-TN-LU-LL-136); /request-paper and /ingest accept the code if it is on ESA's public DPAC documents page. No note changes."
 
 # The owner (also in .github/CODEOWNERS). The other roles (curators) are listed in
 # keeper/roles.yaml, not here: this repository is public, the member list is not.
@@ -69,7 +70,7 @@ required_common: [title, type, created, author, tags]
 types:
   note: []
   hub: []
-  paper: [arxiv, bibtex, arms]
+  paper: [arxiv, bibtex, arms]        # optional: bibcode, doi, dpac_code (a public DPAC document)
   bibtex: []
   code-card: [repo, verified_at]
   code-summary: [repo, commit, generated]

@@ -3,10 +3,12 @@
 
 Usage:
     python scripts/request_paper.py <arXiv id | DOI | bibcode | URL> --arm <arm> --reason "<why>"
+    python scripts/request_paper.py GAIA-C3-TN-LU-LL-136 --arm gaia --reason "<why>"   # public DPAC document
     python scripts/request_paper.py --list            # every request and its state
 
 A request holds identifiers only, never a PDF. It is not written when the paper is in the
-knowledge base already, or when someone has an open request for it. Publish the request
+knowledge base already, or when someone has an open request for it. A DPAC document code is
+accepted only if it is on ESA's public DPAC documents page (rule 1: public material only). Publish the request
 with /publish (scripts/publish_notes.py --apply --only <file>).
 """
 from __future__ import annotations
@@ -14,7 +16,8 @@ from __future__ import annotations
 import argparse
 import sys
 
-from kb_common import CONV, OUTBOX, ROOT, find_paper, github_user, normalize_id, q, requests_, safe_id, today
+from kb_common import (CONV, DPAC_LIST_URL, OUTBOX, ROOT, dpac_public, find_paper, github_user, normalize_id, q,
+                       requests_, safe_id, today)
 
 
 def main() -> int:
@@ -50,6 +53,16 @@ def main() -> int:
             print(f"already requested by {r['by']} on {r['created']}: {r['path'].relative_to(ROOT)}")
             return 0
 
+    reviewed = []
+    if kind == "dpac":
+        try:
+            entry = dpac_public(value)
+        except LookupError as e:
+            sys.exit(str(e))
+        print(f"public: {value} is on {DPAC_LIST_URL} ({entry['title']})")
+        # The code is a review marker (conventions.yaml); it was checked against ESA's public list.
+        reviewed = ["markers_reviewed: true"]
+
     user = github_user()
     stem = f"{today()} - {user} - {safe_id(value)}"
     path = OUTBOX / "requests" / f"{stem}.md"
@@ -57,7 +70,7 @@ def main() -> int:
     path.write_text("\n".join([
         "---", f"title: {q(stem)}", "type: request", f"id: {q(value)}", f"id_kind: {kind}",
         f"arm: {a.arm}", f"reason: {q(a.reason.strip())}", f"author: {user}",
-        f"created: {today()}", "tags: []", "---", "",
+        f"created: {today()}", "tags: []", *reviewed, "---", "",
         f"Request for {kind} `{value}` for the arm **{CONV['arms'][a.arm]['title']}**.", "",
     ]), encoding="utf-8")
     print(f"written {path.relative_to(ROOT)}")
